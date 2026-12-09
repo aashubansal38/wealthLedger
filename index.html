@@ -1041,9 +1041,13 @@ function doPost(e) {
       const DEFAULT_TYPES = [
         { id: 'Mutual Funds', label: 'Mutual Funds', emoji: '📈', color: '#2563eb' },
         { id: 'Stocks', label: 'Stocks', emoji: '📊', color: '#16a34a' },
-        { id: 'FD / RD', label: 'FD / RD', emoji: '🏦', color: '#d97706' },
+        { id: 'FD', label: 'FD', emoji: '🏦', color: '#d97706' },
+        { id: 'RD', label: 'RD', emoji: '🗓️', color: '#ea580c' },
+        { id: 'PLI', label: 'PLI', emoji: '📮', color: '#7c3aed' },
         { id: 'Gold', label: 'Gold', emoji: '🪙', color: '#eab308' },
-        { id: 'PPF / EPF', label: 'PPF / EPF', emoji: '🛡️', color: '#0f766e' },
+        { id: 'PPF', label: 'PPF', emoji: '🛡️', color: '#0f766e' },
+        { id: 'EPF', label: 'EPF', emoji: '🏛️', color: '#0284c7' },
+        { id: 'Cash / Savings', label: 'Cash / Savings', emoji: '💵', color: '#15803d' },
         { id: 'Other', label: 'Other', emoji: '💼', color: '#475569' }
       ];
 
@@ -1364,7 +1368,7 @@ function doPost(e) {
         const t = todayISO();
         state.holdings = [
           { id: 'inv_1', name: 'Nifty 50 Index Fund', assetType: 'Mutual Funds', invested: 120000, currentValue: 142500, date: t, note: 'Monthly SIP', updatedAt: 1 },
-          { id: 'inv_2', name: 'HDFC Fixed Deposit', assetType: 'FD / RD', invested: 100000, currentValue: 107200, date: t, note: '7.2% p.a.', updatedAt: 2 },
+          { id: 'inv_2', name: 'HDFC Fixed Deposit', assetType: 'FD', invested: 100000, currentValue: 107200, date: t, note: '7.2% p.a.', updatedAt: 2 },
           { id: 'inv_3', name: 'Sovereign Gold Bond', assetType: 'Gold', invested: 50000, currentValue: 61500, date: t, note: '8g tranche', updatedAt: 3 }
         ];
         saveToStorage(STORAGE_KEY, state.holdings);
