@@ -959,9 +959,15 @@
           </div>
         </div>
 
-        <div class="field">
-          <label for="updNoteInput">Note</label>
-          <input id="updNoteInput" class="input" type="text" maxlength="60" />
+        <div class="form-row">
+          <div class="field">
+            <label for="updDateInput">Date</label>
+            <input id="updDateInput" class="input" type="date" required />
+          </div>
+          <div class="field">
+            <label for="updNoteInput">Note</label>
+            <input id="updNoteInput" class="input" type="text" maxlength="60" />
+          </div>
         </div>
         <button id="updSubmitBtn" class="btn-submit" type="submit">Add Deposit</button>
       </form>
@@ -1205,6 +1211,7 @@ function doPost(e) {
       const updateForm = document.getElementById('updateForm');
       const updInvestedInput = document.getElementById('updInvestedInput');
       const updCurrentInput = document.getElementById('updCurrentInput');
+      const updDateInput = document.getElementById('updDateInput');
       const updNoteInput = document.getElementById('updNoteInput');
       const updInterestInput = document.getElementById('updInterestInput');
       const updDeltaInput = document.getElementById('updDeltaInput');
@@ -1559,6 +1566,7 @@ function doPost(e) {
             updInvestedInput.value = inv;
             updCurrentInput.value = cur;
             updInterestInput.value = interestAmt;
+            updDateInput.value = todayISO();
             updNoteInput.value = h.note || '';
             updDeltaInput.value = '';
             setUpdateMode('deposit');
@@ -1708,6 +1716,7 @@ function doPost(e) {
           }
         }
 
+        h.date = updDateInput.value || h.date || todayISO();
         h.note = updNoteInput.value.trim();
         h.updatedAt = Date.now();
         saveToStorage(STORAGE_KEY, state.holdings);
