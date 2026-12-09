@@ -734,6 +734,57 @@
       outline-offset: 2px;
     }
 
+    .collapse-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: transparent;
+      border: none;
+      padding: 0;
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+    }
+
+    .collapse-chevron {
+      display: inline-block;
+      transition: transform 0.2s ease;
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+
+    .collapse-chevron.collapsed {
+      transform: rotate(-90deg);
+    }
+
+    .mode-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      padding: 4px;
+      border-radius: 12px;
+      margin-bottom: 12px;
+    }
+
+    .mode-tab {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 7px 6px;
+      border-radius: 9px;
+      cursor: pointer;
+    }
+
+    .mode-tab.active {
+      background: #ffffff;
+      color: var(--primary);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    }
+
     .modal-actions {
       display: flex;
       justify-content: flex-end;
@@ -849,9 +900,16 @@
 
     <!-- Holdings List -->
     <section class="card" aria-label="Holdings">
-      <h2 class="card-title">Holdings</h2>
-      <div id="filterScroll" class="filter-scroll"></div>
-      <div id="holdingsList" class="holding-list"></div>
+      <div class="card-title" id="holdingsCardHeader" style="margin-bottom:0;">
+        <button id="toggleHoldingsBtn" class="collapse-toggle" type="button" aria-expanded="false" aria-controls="holdingsBody">
+          <span id="holdingsChevron" class="collapse-chevron collapsed">&#9662;</span>
+          <span id="holdingsTitleText">Holdings (0)</span>
+        </button>
+      </div>
+      <div id="holdingsBody" style="display:none; margin-top:12px;">
+        <div id="filterScroll" class="filter-scroll"></div>
+        <div id="holdingsList" class="holding-list"></div>
+      </div>
     </section>
   </main>
 
@@ -861,29 +919,51 @@
     <button id="toastUndoBtn" class="toast-undo" type="button" style="display:none;">Undo</button>
   </div>
 
-  <!-- Quick Update Value Modal -->
+  <!-- Quick Update / Deposit / Interest Modal -->
   <div id="updateModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
     <div class="modal-card">
       <div class="modal-header">
-        <h3 id="updateModalTitle">Update Value</h3>
+        <h3 id="updateModalTitle">Manage Holding</h3>
         <button id="closeUpdateModalBtn" class="btn-close-modal" type="button" aria-label="Close">&times;</button>
       </div>
+
+      <div class="mode-tabs" role="tablist" aria-label="Update mode">
+        <button id="modeDepositBtn" class="mode-tab active" type="button">+ Deposit</button>
+        <button id="modeInterestBtn" class="mode-tab" type="button">+ Interest</button>
+        <button id="modeEditBtn" class="mode-tab" type="button">Edit Total</button>
+      </div>
+
       <form id="updateForm" novalidate>
-        <div class="form-row">
+        <div id="deltaFields">
           <div class="field">
-            <label for="updInvestedInput">Invested (₹)</label>
-            <input id="updInvestedInput" class="input" type="number" step="0.01" min="0.01" inputmode="decimal" required />
+            <label id="deltaLabel" for="updDeltaInput">Deposit Amount (₹)</label>
+            <input id="updDeltaInput" class="input" type="number" step="0.01" min="0.01" inputmode="decimal" placeholder="0.00" />
+          </div>
+          <p id="deltaHint" style="margin:-4px 0 12px; font-size:0.78rem; color:var(--text-muted);"></p>
+        </div>
+
+        <div id="editTotalFields" style="display:none;">
+          <div class="form-row">
+            <div class="field">
+              <label for="updInvestedInput">Principal (₹)</label>
+              <input id="updInvestedInput" class="input" type="number" step="0.01" min="0.01" inputmode="decimal" />
+            </div>
+            <div class="field">
+              <label for="updCurrentInput">Current Value (₹)</label>
+              <input id="updCurrentInput" class="input" type="number" step="0.01" min="0" inputmode="decimal" />
+            </div>
           </div>
           <div class="field">
-            <label for="updCurrentInput">Current Value (₹)</label>
-            <input id="updCurrentInput" class="input" type="number" step="0.01" min="0" inputmode="decimal" required />
+            <label for="updInterestInput">Interest Received (₹)</label>
+            <input id="updInterestInput" class="input" type="number" step="0.01" min="0" inputmode="decimal" />
           </div>
         </div>
+
         <div class="field">
           <label for="updNoteInput">Note</label>
           <input id="updNoteInput" class="input" type="text" maxlength="60" />
         </div>
-        <button class="btn-submit" type="submit">Save Update</button>
+        <button id="updSubmitBtn" class="btn-submit" type="submit">Add Deposit</button>
       </form>
     </div>
   </div>
@@ -978,7 +1058,7 @@
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName('Investments') || ss.insertSheet('Investments');
   if (sheet.getLastRow() === 0) {
-    sheet.appendRow(['id', 'name', 'assetType', 'invested', 'currentValue', 'date', 'note', 'updatedAt']);
+    sheet.appendRow(['id', 'name', 'assetType', 'invested', 'currentValue', 'date', 'note', 'updatedAt', 'interestReceived']);
   }
   return sheet;
 }
@@ -1007,7 +1087,8 @@ function doGet() {
       currentValue: Number(rows[i][4]) || 0,
       date: formatSheetDate_(rows[i][5], tz),
       note: String(rows[i][6] || ''),
-      updatedAt: Number(rows[i][7]) || 0
+      updatedAt: Number(rows[i][7]) || 0,
+      interestReceived: Number(rows[i][8]) || 0
     });
   }
   return ContentService.createTextOutput(JSON.stringify({ ok: true, holdings: holdings }))
@@ -1031,8 +1112,8 @@ function doPost(e) {
     for (var j = 1; j < rows.length; j++) {
       if (String(rows[j][0]) === String(h.id)) { found = j + 1; break; }
     }
-    var rowData = [h.id, h.name, h.assetType, h.invested, h.currentValue, h.date, h.note || '', h.updatedAt || Date.now()];
-    if (found > 0) sheet.getRange(found, 1, 1, 8).setValues([rowData]);
+    var rowData = [h.id, h.name, h.assetType, h.invested, h.currentValue, h.date, h.note || '', h.updatedAt || Date.now(), Number(h.interestReceived) || 0];
+    if (found > 0) sheet.getRange(found, 1, 1, 9).setValues([rowData]);
     else sheet.appendRow(rowData);
   }
   return ContentService.createTextOutput(JSON.stringify({ ok: true }))
@@ -1081,6 +1162,8 @@ function doPost(e) {
         syncUrl: loadFromStorage(SYNC_URL_KEY, DEFAULT_SYNC_URL) || DEFAULT_SYNC_URL,
         selectedType: 'Mutual Funds',
         filterType: 'All',
+        holdingsExpanded: false,
+        updateMode: 'deposit',
         lastDeleted: null,
         newTypeEmoji: EMOJI_CHOICES[0],
         newTypeColor: COLOR_CHOICES[0]
@@ -1123,6 +1206,21 @@ function doPost(e) {
       const updInvestedInput = document.getElementById('updInvestedInput');
       const updCurrentInput = document.getElementById('updCurrentInput');
       const updNoteInput = document.getElementById('updNoteInput');
+      const updInterestInput = document.getElementById('updInterestInput');
+      const updDeltaInput = document.getElementById('updDeltaInput');
+      const deltaFieldsEl = document.getElementById('deltaFields');
+      const editTotalFieldsEl = document.getElementById('editTotalFields');
+      const deltaLabelEl = document.getElementById('deltaLabel');
+      const deltaHintEl = document.getElementById('deltaHint');
+      const updSubmitBtn = document.getElementById('updSubmitBtn');
+      const modeDepositBtn = document.getElementById('modeDepositBtn');
+      const modeInterestBtn = document.getElementById('modeInterestBtn');
+      const modeEditBtn = document.getElementById('modeEditBtn');
+      const holdingsCardHeaderEl = document.getElementById('holdingsCardHeader');
+      const toggleHoldingsBtn = document.getElementById('toggleHoldingsBtn');
+      const holdingsChevronEl = document.getElementById('holdingsChevron');
+      const holdingsTitleTextEl = document.getElementById('holdingsTitleText');
+      const holdingsBodyEl = document.getElementById('holdingsBody');
       const assetModal = document.getElementById('assetModal');
       const closeAssetModalBtn = document.getElementById('closeAssetModalBtn');
       const assetForm = document.getElementById('assetForm');
@@ -1383,6 +1481,12 @@ function doPost(e) {
           ? state.holdings
           : state.holdings.filter((h) => h.assetType === state.filterType);
 
+        holdingsTitleTextEl.textContent = `Holdings (${visible.length})`;
+        holdingsBodyEl.style.display = state.holdingsExpanded ? 'block' : 'none';
+        holdingsChevronEl.classList.toggle('collapsed', !state.holdingsExpanded);
+        toggleHoldingsBtn.setAttribute('aria-expanded', state.holdingsExpanded ? 'true' : 'false');
+        holdingsCardHeaderEl.style.marginBottom = state.holdingsExpanded ? '0' : '0';
+
         holdingsListEl.innerHTML = '';
         if (visible.length === 0) {
           const empty = document.createElement('div');
@@ -1436,8 +1540,11 @@ function doPost(e) {
           const actions = document.createElement('div');
           actions.className = 'holding-actions';
 
+          const interestAmt = Number(h.interestReceived) || 0;
           const invSpan = document.createElement('span');
-          invSpan.textContent = `Invested: ${formatMoney(inv)}`;
+          invSpan.textContent = interestAmt > 0
+            ? `Principal: ${formatMoney(inv)} • Int: ${formatMoney(interestAmt)}`
+            : `Principal: ${formatMoney(inv)}`;
 
           const btnGroup = document.createElement('div');
           btnGroup.className = 'btn-row-inline';
@@ -1445,15 +1552,18 @@ function doPost(e) {
           const updBtn = document.createElement('button');
           updBtn.type = 'button';
           updBtn.className = 'btn-update-val';
-          updBtn.textContent = 'Update Value';
+          updBtn.textContent = '+ Deposit / Int';
           updBtn.addEventListener('click', () => {
             editingId = h.id;
-            updateModalTitleEl.textContent = `Update • ${h.name}`;
+            updateModalTitleEl.textContent = h.name;
             updInvestedInput.value = inv;
             updCurrentInput.value = cur;
+            updInterestInput.value = interestAmt;
             updNoteInput.value = h.note || '';
+            updDeltaInput.value = '';
+            setUpdateMode('deposit');
             updateModal.classList.add('open');
-            setTimeout(() => updCurrentInput.focus(), 50);
+            setTimeout(() => updDeltaInput.focus(), 50);
           });
 
           const delBtn = document.createElement('button');
@@ -1512,6 +1622,7 @@ function doPost(e) {
           assetType: state.selectedType,
           invested: Math.round(invested * 100) / 100,
           currentValue: Math.round(currentValue * 100) / 100,
+          interestReceived: 0,
           date: dateInput.value || todayISO(),
           note: noteInput.value.trim(),
           updatedAt: Date.now()
@@ -1534,22 +1645,76 @@ function doPost(e) {
       updateModal.addEventListener('click', (e) => {
         if (e.target === updateModal) updateModal.classList.remove('open');
       });
+      function setUpdateMode(mode) {
+        state.updateMode = mode;
+        modeDepositBtn.classList.toggle('active', mode === 'deposit');
+        modeInterestBtn.classList.toggle('active', mode === 'interest');
+        modeEditBtn.classList.toggle('active', mode === 'edit');
+        const h = state.holdings.find((x) => x.id === editingId);
+        if (mode === 'edit') {
+          deltaFieldsEl.style.display = 'none';
+          editTotalFieldsEl.style.display = 'block';
+          updSubmitBtn.textContent = 'Save Totals';
+        } else {
+          deltaFieldsEl.style.display = 'block';
+          editTotalFieldsEl.style.display = 'none';
+          if (mode === 'deposit') {
+            deltaLabelEl.textContent = 'Deposit Amount (₹)';
+            deltaHintEl.textContent = h ? `Adds to Principal (${formatMoney(h.invested)}) & Current Value` : '';
+            updSubmitBtn.textContent = 'Add Deposit';
+          } else {
+            deltaLabelEl.textContent = 'Interest Credited (₹)';
+            deltaHintEl.textContent = h ? `Adds to Interest (${formatMoney(h.interestReceived || 0)}) & Current Value` : '';
+            updSubmitBtn.textContent = 'Add Interest';
+          }
+        }
+      }
+
+      modeDepositBtn.addEventListener('click', () => setUpdateMode('deposit'));
+      modeInterestBtn.addEventListener('click', () => setUpdateMode('interest'));
+      modeEditBtn.addEventListener('click', () => setUpdateMode('edit'));
+
+      toggleHoldingsBtn.addEventListener('click', () => {
+        state.holdingsExpanded = !state.holdingsExpanded;
+        renderHoldings();
+      });
+
       updateForm.addEventListener('submit', (e) => {
         e.preventDefault();
         const h = state.holdings.find((x) => x.id === editingId);
         if (!h) return;
-        const inv = parseFloat(updInvestedInput.value);
-        const cur = parseFloat(updCurrentInput.value);
-        if (!Number.isFinite(inv) || inv <= 0 || !Number.isFinite(cur) || cur < 0) return;
-        h.invested = Math.round(inv * 100) / 100;
-        h.currentValue = Math.round(cur * 100) / 100;
+
+        if (state.updateMode === 'edit') {
+          const inv = parseFloat(updInvestedInput.value);
+          const cur = parseFloat(updCurrentInput.value);
+          const intr = parseFloat(updInterestInput.value) || 0;
+          if (!Number.isFinite(inv) || inv <= 0 || !Number.isFinite(cur) || cur < 0) return;
+          h.invested = Math.round(inv * 100) / 100;
+          h.currentValue = Math.round(cur * 100) / 100;
+          h.interestReceived = Math.max(0, Math.round(intr * 100) / 100);
+        } else {
+          const delta = parseFloat(updDeltaInput.value);
+          if (!Number.isFinite(delta) || delta <= 0) {
+            updDeltaInput.focus();
+            return;
+          }
+          const cleanDelta = Math.round(delta * 100) / 100;
+          if (state.updateMode === 'deposit') {
+            h.invested = Math.round(((Number(h.invested) || 0) + cleanDelta) * 100) / 100;
+            h.currentValue = Math.round(((Number(h.currentValue) || 0) + cleanDelta) * 100) / 100;
+          } else {
+            h.interestReceived = Math.round(((Number(h.interestReceived) || 0) + cleanDelta) * 100) / 100;
+            h.currentValue = Math.round(((Number(h.currentValue) || 0) + cleanDelta) * 100) / 100;
+          }
+        }
+
         h.note = updNoteInput.value.trim();
         h.updatedAt = Date.now();
         saveToStorage(STORAGE_KEY, state.holdings);
         updateModal.classList.remove('open');
         render();
         pushToCloud({ action: 'upsert', holding: h });
-        showToast('Value updated');
+        showToast(state.updateMode === 'deposit' ? 'Deposit added' : state.updateMode === 'interest' ? 'Interest added' : 'Holding updated');
       });
 
       // Custom Asset Type modal
@@ -1598,10 +1763,10 @@ function doPost(e) {
           return;
         }
         const esc = (v) => (/[",\n]/.test(String(v ?? '')) ? `"${String(v).replace(/"/g, '""')}"` : String(v ?? ''));
-        const rows = [['Name', 'Asset Type', 'Invested (INR)', 'Current Value (INR)', 'Profit/Loss (INR)', 'Date', 'Note']];
+        const rows = [['Name', 'Asset Type', 'Principal (INR)', 'Interest Received (INR)', 'Current Value (INR)', 'Profit/Loss (INR)', 'Date', 'Note']];
         state.holdings.forEach((h) => {
           const pl = (Number(h.currentValue) || 0) - (Number(h.invested) || 0);
-          rows.push([h.name, h.assetType, Number(h.invested).toFixed(2), Number(h.currentValue).toFixed(2), pl.toFixed(2), h.date, h.note || '']);
+          rows.push([h.name, h.assetType, Number(h.invested).toFixed(2), Number(h.interestReceived || 0).toFixed(2), Number(h.currentValue).toFixed(2), pl.toFixed(2), h.date, h.note || '']);
         });
         const blob = new Blob([rows.map((r) => r.map(esc).join(',')).join('\n')], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
@@ -1693,6 +1858,7 @@ function doPost(e) {
                     assetType: h.assetType || 'Other',
                     invested: Number(h.invested),
                     currentValue: Number(h.currentValue ?? h.invested),
+                    interestReceived: Number(h.interestReceived) || 0,
                     date: String(h.date || todayISO()),
                     note: String(h.note || ''),
                     updatedAt: Number(h.updatedAt) || Date.now()
