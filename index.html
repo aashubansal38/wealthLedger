@@ -757,6 +757,37 @@
       transform: rotate(-90deg);
     }
 
+    .sub-history {
+      margin-top: 6px;
+      padding-top: 6px;
+      border-top: 1px dashed var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .sub-entry {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.75rem;
+      padding: 4px 6px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+
+    .btn-link-sm {
+      border: none;
+      background: transparent;
+      color: var(--primary);
+      font-size: 0.75rem;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 0;
+    }
+
     .mode-tabs {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -930,7 +961,7 @@
       <div class="mode-tabs" role="tablist" aria-label="Update mode">
         <button id="modeDepositBtn" class="mode-tab active" type="button">+ Deposit</button>
         <button id="modeInterestBtn" class="mode-tab" type="button">+ Interest</button>
-        <button id="modeEditBtn" class="mode-tab" type="button">Edit Total</button>
+        <button id="modeEditBtn" class="mode-tab" type="button">Set Value</button>
       </div>
 
       <form id="updateForm" novalidate>
@@ -943,20 +974,11 @@
         </div>
 
         <div id="editTotalFields" style="display:none;">
-          <div class="form-row">
-            <div class="field">
-              <label for="updInvestedInput">Principal (₹)</label>
-              <input id="updInvestedInput" class="input" type="number" step="0.01" min="0.01" inputmode="decimal" />
-            </div>
-            <div class="field">
-              <label for="updCurrentInput">Current Value (₹)</label>
-              <input id="updCurrentInput" class="input" type="number" step="0.01" min="0" inputmode="decimal" />
-            </div>
-          </div>
           <div class="field">
-            <label for="updInterestInput">Interest Received (₹)</label>
-            <input id="updInterestInput" class="input" type="number" step="0.01" min="0" inputmode="decimal" />
+            <label for="updCurrentInput">Latest Market / Current Value (₹)</label>
+            <input id="updCurrentInput" class="input" type="number" step="0.01" min="0" inputmode="decimal" />
           </div>
+          <p style="margin:-4px 0 12px; font-size:0.78rem; color:var(--text-muted);">Saves a new valuation record on this date without changing Principal or past rows.</p>
         </div>
 
         <div class="form-row">
@@ -1064,7 +1086,7 @@
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName('Investments') || ss.insertSheet('Investments');
   if (sheet.getLastRow() === 0) {
-    sheet.appendRow(['id', 'name', 'assetType', 'invested', 'currentValue', 'date', 'note', 'updatedAt', 'interestReceived']);
+    sheet.appendRow(['id', 'name', 'assetType', 'invested', 'currentValue', 'date', 'note', 'updatedAt', 'interestReceived', 'entryType']);
   }
   return sheet;
 }
@@ -1094,7 +1116,8 @@ function doGet() {
       date: formatSheetDate_(rows[i][5], tz),
       note: String(rows[i][6] || ''),
       updatedAt: Number(rows[i][7]) || 0,
-      interestReceived: Number(rows[i][8]) || 0
+      interestReceived: Number(rows[i][8]) || 0,
+      entryType: String(rows[i][9] || 'deposit')
     });
   }
   return ContentService.createTextOutput(JSON.stringify({ ok: true, holdings: holdings }))
@@ -1118,8 +1141,8 @@ function doPost(e) {
     for (var j = 1; j < rows.length; j++) {
       if (String(rows[j][0]) === String(h.id)) { found = j + 1; break; }
     }
-    var rowData = [h.id, h.name, h.assetType, h.invested, h.currentValue, h.date, h.note || '', h.updatedAt || Date.now(), Number(h.interestReceived) || 0];
-    if (found > 0) sheet.getRange(found, 1, 1, 9).setValues([rowData]);
+    var rowData = [h.id, h.name, h.assetType, h.invested, h.currentValue, h.date, h.note || '', h.updatedAt || Date.now(), Number(h.interestReceived) || 0, h.entryType || 'deposit'];
+    if (found > 0) sheet.getRange(found, 1, 1, 10).setValues([rowData]);
     else sheet.appendRow(rowData);
   }
   return ContentService.createTextOutput(JSON.stringify({ ok: true }))
@@ -1209,11 +1232,9 @@ function doPost(e) {
       const closeUpdateModalBtn = document.getElementById('closeUpdateModalBtn');
       const updateModalTitleEl = document.getElementById('updateModalTitle');
       const updateForm = document.getElementById('updateForm');
-      const updInvestedInput = document.getElementById('updInvestedInput');
       const updCurrentInput = document.getElementById('updCurrentInput');
       const updDateInput = document.getElementById('updDateInput');
       const updNoteInput = document.getElementById('updNoteInput');
-      const updInterestInput = document.getElementById('updInterestInput');
       const updDeltaInput = document.getElementById('updDeltaInput');
       const deltaFieldsEl = document.getElementById('deltaFields');
       const editTotalFieldsEl = document.getElementById('editTotalFields');
@@ -1254,7 +1275,8 @@ function doPost(e) {
 
       appsScriptCodeEl.textContent = APPS_SCRIPT_TEMPLATE;
       let toastTimer = null;
-      let editingId = null;
+      let editingGroup = null;
+      const expandedGroups = new Set();
 
       function formatMoney(amount) {
         const num = Number(amount) || 0;
@@ -1409,13 +1431,64 @@ function doPost(e) {
         });
       }
 
+      function getGroupedHoldings() {
+        const groups = new Map();
+        const sortedAsc = [...state.holdings].sort((a, b) => {
+          const da = `${a.date || ''}_${String(a.updatedAt || 0).padStart(16, '0')}`;
+          const db = `${b.date || ''}_${String(b.updatedAt || 0).padStart(16, '0')}`;
+          return da.localeCompare(db);
+        });
+
+        sortedAsc.forEach((rec) => {
+          const rawName = (rec.name || '').trim();
+          if (!rawName) return;
+          const key = rawName.toLowerCase();
+          if (!groups.has(key)) {
+            groups.set(key, {
+              key,
+              name: rawName,
+              assetType: rec.assetType || 'Other',
+              invested: 0,
+              interestReceived: 0,
+              currentValue: 0,
+              latestDate: rec.date || todayISO(),
+              latestNote: rec.note || '',
+              records: []
+            });
+          }
+          const g = groups.get(key);
+          g.records.push(rec);
+          if (rec.date && rec.date >= g.latestDate) g.latestDate = rec.date;
+          if (rec.note) g.latestNote = rec.note;
+          if (rec.assetType) g.assetType = rec.assetType;
+
+          const et = rec.entryType || 'deposit';
+          if (et === 'valuation') {
+            g.currentValue = Number(rec.currentValue) || 0;
+          } else if (et === 'interest') {
+            const intr = Number(rec.interestReceived) || 0;
+            g.interestReceived += intr;
+            g.currentValue += intr;
+          } else {
+            const inv = Number(rec.invested) || 0;
+            const intr = Number(rec.interestReceived) || 0;
+            g.invested += inv;
+            g.interestReceived += intr;
+            g.currentValue += (rec.currentValue !== undefined && rec.currentValue !== null ? Number(rec.currentValue) : inv + intr);
+          }
+        });
+
+        return Array.from(groups.values());
+      }
+
       function renderSummary() {
-        const totalInvested = state.holdings.reduce((s, h) => s + (Number(h.invested) || 0), 0);
-        const totalCurrent = state.holdings.reduce((s, h) => s + (Number(h.currentValue) || 0), 0);
+        const groups = getGroupedHoldings();
+        const totalInvested = groups.reduce((s, g) => s + g.invested, 0);
+        const totalCurrent = groups.reduce((s, g) => s + g.currentValue, 0);
         const pl = totalCurrent - totalInvested;
         const pct = totalInvested > 0 ? (pl / totalInvested) * 100 : 0;
 
-        holdingsCountBadgeEl.textContent = `${state.holdings.length} ${state.holdings.length === 1 ? 'holding' : 'holdings'}`;
+        holdingsCountBadgeEl.textContent = `${groups.length} ${groups.length === 1 ? 'holding' : 'holdings'}`;
         totalCurrentEl.textContent = formatMoney(totalCurrent);
         totalInvestedSubEl.textContent = `Invested ${formatMoney(totalInvested)}`;
 
@@ -1425,11 +1498,11 @@ function doPost(e) {
         plBoxEl.className = 'stat-box ' + (pl >= 0 ? 'gain' : 'loss');
 
         allocationListEl.innerHTML = '';
-        if (state.holdings.length === 0 || totalCurrent <= 0) return;
+        if (groups.length === 0 || totalCurrent <= 0) return;
 
         const byType = {};
-        state.holdings.forEach((h) => {
-          byType[h.assetType] = (byType[h.assetType] || 0) + (Number(h.currentValue) || 0);
+        groups.forEach((g) => {
+          byType[g.assetType] = (byType[g.assetType] || 0) + g.currentValue;
         });
 
         Object.entries(byType)
@@ -1484,15 +1557,15 @@ function doPost(e) {
 
       function renderHoldings() {
         clearAllBtn.style.opacity = state.holdings.length > 0 ? '1' : '0.55';
+        const groups = getGroupedHoldings();
         const visible = state.filterType === 'All'
-          ? state.holdings
-          : state.holdings.filter((h) => h.assetType === state.filterType);
+          ? groups
+          : groups.filter((g) => g.assetType === state.filterType);
 
         holdingsTitleTextEl.textContent = `Holdings (${visible.length})`;
         holdingsBodyEl.style.display = state.holdingsExpanded ? 'block' : 'none';
         holdingsChevronEl.classList.toggle('collapsed', !state.holdingsExpanded);
         toggleHoldingsBtn.setAttribute('aria-expanded', state.holdingsExpanded ? 'true' : 'false');
-        holdingsCardHeaderEl.style.marginBottom = state.holdingsExpanded ? '0' : '0';
 
         holdingsListEl.innerHTML = '';
         if (visible.length === 0) {
@@ -1507,11 +1580,11 @@ function doPost(e) {
           return;
         }
 
-        const sorted = [...visible].sort((a, b) => (Number(b.currentValue) || 0) - (Number(a.currentValue) || 0));
-        sorted.forEach((h) => {
-          const meta = getTypeMeta(h.assetType);
-          const inv = Number(h.invested) || 0;
-          const cur = Number(h.currentValue) || 0;
+        const sorted = [...visible].sort((a, b) => b.currentValue - a.currentValue);
+        sorted.forEach((g) => {
+          const meta = getTypeMeta(g.assetType);
+          const inv = g.invested;
+          const cur = g.currentValue;
           const pl = cur - inv;
           const pct = inv > 0 ? (pl / inv) * 100 : 0;
           const sign = pl > 0 ? '+' : pl < 0 ? '-' : '';
@@ -1531,8 +1604,8 @@ function doPost(e) {
               <div class="holding-sub"></div>
             </div>
           `;
-          left.querySelector('.holding-name').textContent = h.name;
-          left.querySelector('.holding-sub').textContent = `${meta.label} • ${formatDisplayDate(h.date)}` + (h.note ? ` • ${h.note}` : '');
+          left.querySelector('.holding-name').textContent = g.name;
+          left.querySelector('.holding-sub').textContent = `${meta.label} • ${formatDisplayDate(g.latestDate)}` + (g.latestNote ? ` • ${g.latestNote}` : '');
 
           const vals = document.createElement('div');
           vals.className = 'holding-values';
@@ -1547,56 +1620,86 @@ function doPost(e) {
           const actions = document.createElement('div');
           actions.className = 'holding-actions';
 
-          const interestAmt = Number(h.interestReceived) || 0;
           const invSpan = document.createElement('span');
-          invSpan.textContent = interestAmt > 0
-            ? `Principal: ${formatMoney(inv)} • Int: ${formatMoney(interestAmt)}`
+          invSpan.textContent = g.interestReceived > 0
+            ? `Principal: ${formatMoney(inv)} • Int: ${formatMoney(g.interestReceived)}`
             : `Principal: ${formatMoney(inv)}`;
 
           const btnGroup = document.createElement('div');
           btnGroup.className = 'btn-row-inline';
+
+          const histBtn = document.createElement('button');
+          histBtn.type = 'button';
+          histBtn.className = 'btn-link-sm';
+          const isHistOpen = expandedGroups.has(g.key);
+          histBtn.textContent = isHistOpen ? `Hide (${g.records.length})` : `Records (${g.records.length})`;
+          histBtn.addEventListener('click', () => {
+            if (expandedGroups.has(g.key)) expandedGroups.delete(g.key);
+            else expandedGroups.add(g.key);
+            renderHoldings();
+          });
 
           const updBtn = document.createElement('button');
           updBtn.type = 'button';
           updBtn.className = 'btn-update-val';
           updBtn.textContent = '+ Deposit / Int';
           updBtn.addEventListener('click', () => {
-            editingId = h.id;
-            updateModalTitleEl.textContent = h.name;
-            updInvestedInput.value = inv;
-            updCurrentInput.value = cur;
-            updInterestInput.value = interestAmt;
+            editingGroup = g;
+            updateModalTitleEl.textContent = g.name;
+            updCurrentInput.value = cur.toFixed(2);
             updDateInput.value = todayISO();
-            updNoteInput.value = h.note || '';
+            updNoteInput.value = '';
             updDeltaInput.value = '';
             setUpdateMode('deposit');
             updateModal.classList.add('open');
             setTimeout(() => updDeltaInput.focus(), 50);
           });
 
-          const delBtn = document.createElement('button');
-          delBtn.type = 'button';
-          delBtn.className = 'btn-delete';
-          delBtn.setAttribute('aria-label', 'Delete holding');
-          delBtn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>`;
-          delBtn.addEventListener('click', () => {
-            const idx = state.holdings.findIndex((x) => x.id === h.id);
-            if (idx === -1) return;
-            state.lastDeleted = state.holdings[idx];
-            state.holdings.splice(idx, 1);
-            saveToStorage(STORAGE_KEY, state.holdings);
-            render();
-            pushToCloud({ action: 'delete', id: h.id });
-            showToast('Holding deleted', true);
-          });
-
+          btnGroup.appendChild(histBtn);
           btnGroup.appendChild(updBtn);
-          btnGroup.appendChild(delBtn);
           actions.appendChild(invSpan);
           actions.appendChild(btnGroup);
 
           item.appendChild(top);
           item.appendChild(actions);
+
+          if (isHistOpen) {
+            const subBox = document.createElement('div');
+            subBox.className = 'sub-history';
+            [...g.records].reverse().forEach((rec) => {
+              const et = rec.entryType || 'deposit';
+              const lbl = et === 'interest' ? 'Interest' : et === 'valuation' ? 'Valuation' : 'Deposit';
+              const amt = et === 'interest' ? rec.interestReceived : et === 'valuation' ? rec.currentValue : rec.invested;
+              const row = document.createElement('div');
+              row.className = 'sub-entry';
+              const info = document.createElement('span');
+              info.textContent = `${lbl} • ${formatDisplayDate(rec.date)}` + (rec.note ? ` (${rec.note})` : '') + ` — ${formatMoney(amt)}`;
+
+              const delRecBtn = document.createElement('button');
+              delRecBtn.type = 'button';
+              delRecBtn.className = 'btn-delete';
+              delRecBtn.style.width = '24px';
+              delRecBtn.style.height = '24px';
+              delRecBtn.setAttribute('aria-label', 'Delete record');
+              delRecBtn.innerHTML = '&times;';
+              delRecBtn.addEventListener('click', () => {
+                const idx = state.holdings.findIndex((x) => x.id === rec.id);
+                if (idx === -1) return;
+                state.lastDeleted = state.holdings[idx];
+                state.holdings.splice(idx, 1);
+                saveToStorage(STORAGE_KEY, state.holdings);
+                render();
+                pushToCloud({ action: 'delete', id: rec.id });
+                showToast('Record deleted', true);
+              });
+
+              row.appendChild(info);
+              row.appendChild(delRecBtn);
+              subBox.appendChild(row);
+            });
+            item.appendChild(subBox);
+          }
+
           holdingsListEl.appendChild(item);
         });
       }
@@ -1624,19 +1727,44 @@ function doPost(e) {
         }
         formError.style.display = 'none';
 
+        const cleanInv = Math.round(invested * 100) / 100;
+        const cleanCur = Math.round(currentValue * 100) / 100;
+        const dateVal = dateInput.value || todayISO();
+        const noteVal = noteInput.value.trim();
+
         const holding = {
           id: 'inv_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
           name,
           assetType: state.selectedType,
-          invested: Math.round(invested * 100) / 100,
-          currentValue: Math.round(currentValue * 100) / 100,
+          entryType: 'deposit',
+          invested: cleanInv,
+          currentValue: cleanInv,
           interestReceived: 0,
-          date: dateInput.value || todayISO(),
-          note: noteInput.value.trim(),
+          date: dateVal,
+          note: noteVal,
           updatedAt: Date.now()
         };
 
         state.holdings.unshift(holding);
+        const toSync = [holding];
+
+        if (Math.abs(cleanCur - cleanInv) >= 0.01) {
+          const valRec = {
+            id: 'inv_' + (Date.now() + 1) + '_' + Math.random().toString(36).slice(2, 7),
+            name,
+            assetType: state.selectedType,
+            entryType: 'valuation',
+            invested: 0,
+            currentValue: cleanCur,
+            interestReceived: 0,
+            date: dateVal,
+            note: 'Initial value',
+            updatedAt: Date.now() + 1
+          };
+          state.holdings.unshift(valRec);
+          toSync.push(valRec);
+        }
+
         saveToStorage(STORAGE_KEY, state.holdings);
         nameInput.value = '';
         investedInput.value = '';
@@ -1644,8 +1772,8 @@ function doPost(e) {
         noteInput.value = '';
         dateInput.value = todayISO();
         render();
-        pushToCloud({ action: 'upsert', holding });
-        showToast('Holding added');
+        toSync.forEach((rec) => pushToCloud({ action: 'upsert', holding: rec }));
+        showToast('Record added');
       });
 
       // Update Value modal
@@ -1658,21 +1786,20 @@ function doPost(e) {
         modeDepositBtn.classList.toggle('active', mode === 'deposit');
         modeInterestBtn.classList.toggle('active', mode === 'interest');
         modeEditBtn.classList.toggle('active', mode === 'edit');
-        const h = state.holdings.find((x) => x.id === editingId);
         if (mode === 'edit') {
           deltaFieldsEl.style.display = 'none';
           editTotalFieldsEl.style.display = 'block';
-          updSubmitBtn.textContent = 'Save Totals';
+          updSubmitBtn.textContent = 'Save Valuation';
         } else {
           deltaFieldsEl.style.display = 'block';
           editTotalFieldsEl.style.display = 'none';
           if (mode === 'deposit') {
             deltaLabelEl.textContent = 'Deposit Amount (₹)';
-            deltaHintEl.textContent = h ? `Adds to Principal (${formatMoney(h.invested)}) & Current Value` : '';
+            deltaHintEl.textContent = editingGroup ? `Adds a new deposit row (Principal now ${formatMoney(editingGroup.invested)})` : '';
             updSubmitBtn.textContent = 'Add Deposit';
           } else {
             deltaLabelEl.textContent = 'Interest Credited (₹)';
-            deltaHintEl.textContent = h ? `Adds to Interest (${formatMoney(h.interestReceived || 0)}) & Current Value` : '';
+            deltaHintEl.textContent = editingGroup ? `Adds a new interest row (Interest now ${formatMoney(editingGroup.interestReceived)})` : '';
             updSubmitBtn.textContent = 'Add Interest';
           }
         }
@@ -1689,17 +1816,27 @@ function doPost(e) {
 
       updateForm.addEventListener('submit', (e) => {
         e.preventDefault();
-        const h = state.holdings.find((x) => x.id === editingId);
-        if (!h) return;
+        if (!editingGroup) return;
+
+        const dateVal = updDateInput.value || todayISO();
+        const noteVal = updNoteInput.value.trim();
+        let newRec = null;
 
         if (state.updateMode === 'edit') {
-          const inv = parseFloat(updInvestedInput.value);
           const cur = parseFloat(updCurrentInput.value);
-          const intr = parseFloat(updInterestInput.value) || 0;
-          if (!Number.isFinite(inv) || inv <= 0 || !Number.isFinite(cur) || cur < 0) return;
-          h.invested = Math.round(inv * 100) / 100;
-          h.currentValue = Math.round(cur * 100) / 100;
-          h.interestReceived = Math.max(0, Math.round(intr * 100) / 100);
+          if (!Number.isFinite(cur) || cur < 0) return;
+          newRec = {
+            id: 'inv_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+            name: editingGroup.name,
+            assetType: editingGroup.assetType,
+            entryType: 'valuation',
+            invested: 0,
+            currentValue: Math.round(cur * 100) / 100,
+            interestReceived: 0,
+            date: dateVal,
+            note: noteVal || 'Value update',
+            updatedAt: Date.now()
+          };
         } else {
           const delta = parseFloat(updDeltaInput.value);
           if (!Number.isFinite(delta) || delta <= 0) {
@@ -1708,22 +1845,41 @@ function doPost(e) {
           }
           const cleanDelta = Math.round(delta * 100) / 100;
           if (state.updateMode === 'deposit') {
-            h.invested = Math.round(((Number(h.invested) || 0) + cleanDelta) * 100) / 100;
-            h.currentValue = Math.round(((Number(h.currentValue) || 0) + cleanDelta) * 100) / 100;
+            newRec = {
+              id: 'inv_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+              name: editingGroup.name,
+              assetType: editingGroup.assetType,
+              entryType: 'deposit',
+              invested: cleanDelta,
+              currentValue: cleanDelta,
+              interestReceived: 0,
+              date: dateVal,
+              note: noteVal || 'Deposit',
+              updatedAt: Date.now()
+            };
           } else {
-            h.interestReceived = Math.round(((Number(h.interestReceived) || 0) + cleanDelta) * 100) / 100;
-            h.currentValue = Math.round(((Number(h.currentValue) || 0) + cleanDelta) * 100) / 100;
+            newRec = {
+              id: 'inv_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+              name: editingGroup.name,
+              assetType: editingGroup.assetType,
+              entryType: 'interest',
+              invested: 0,
+              currentValue: cleanDelta,
+              interestReceived: cleanDelta,
+              date: dateVal,
+              note: noteVal || 'Interest',
+              updatedAt: Date.now()
+            };
           }
         }
 
-        h.date = updDateInput.value || h.date || todayISO();
-        h.note = updNoteInput.value.trim();
-        h.updatedAt = Date.now();
+        state.holdings.unshift(newRec);
         saveToStorage(STORAGE_KEY, state.holdings);
         updateModal.classList.remove('open');
+        editingGroup = null;
         render();
-        pushToCloud({ action: 'upsert', holding: h });
-        showToast(state.updateMode === 'deposit' ? 'Deposit added' : state.updateMode === 'interest' ? 'Interest added' : 'Holding updated');
+        pushToCloud({ action: 'upsert', holding: newRec });
+        showToast(state.updateMode === 'deposit' ? 'Deposit recorded' : state.updateMode === 'interest' ? 'Interest recorded' : 'Valuation recorded');
       });
 
       // Custom Asset Type modal
@@ -1772,10 +1928,9 @@ function doPost(e) {
           return;
         }
         const esc = (v) => (/[",\n]/.test(String(v ?? '')) ? `"${String(v).replace(/"/g, '""')}"` : String(v ?? ''));
-        const rows = [['Name', 'Asset Type', 'Principal (INR)', 'Interest Received (INR)', 'Current Value (INR)', 'Profit/Loss (INR)', 'Date', 'Note']];
+        const rows = [['Name', 'Asset Type', 'Entry Type', 'Principal (INR)', 'Interest Received (INR)', 'Current Value (INR)', 'Date', 'Note']];
         state.holdings.forEach((h) => {
-          const pl = (Number(h.currentValue) || 0) - (Number(h.invested) || 0);
-          rows.push([h.name, h.assetType, Number(h.invested).toFixed(2), Number(h.interestReceived || 0).toFixed(2), Number(h.currentValue).toFixed(2), pl.toFixed(2), h.date, h.note || '']);
+          rows.push([h.name, h.assetType, h.entryType || 'deposit', Number(h.invested || 0).toFixed(2), Number(h.interestReceived || 0).toFixed(2), Number(h.currentValue || 0).toFixed(2), h.date, h.note || '']);
         });
         const blob = new Blob([rows.map((r) => r.map(esc).join(',')).join('\n')], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
@@ -1868,6 +2023,7 @@ function doPost(e) {
                     invested: Number(h.invested),
                     currentValue: Number(h.currentValue ?? h.invested),
                     interestReceived: Number(h.interestReceived) || 0,
+                    entryType: String(h.entryType || 'deposit'),
                     date: String(h.date || todayISO()),
                     note: String(h.note || ''),
                     updatedAt: Number(h.updatedAt) || Date.now()
