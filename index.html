@@ -766,6 +766,101 @@
       gap: 5px;
     }
 
+    /* Live Gold Rate Bar */
+    .gold-rate-bar {
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      background: #fefce8;
+      border: 1px solid #fde047;
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+    }
+
+    .gold-rate-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .gold-rate-title {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: #854d0e;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .gold-rate-sub {
+      font-size: 0.72rem;
+      color: #a16207;
+    }
+
+    .gold-rate-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .btn-gold-refresh {
+      background: #eab308;
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-gold-refresh:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+
+    .gold-live-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      color: #854d0e;
+      cursor: pointer;
+    }
+
+    .gold-custom-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .gold-custom-input {
+      width: 110px;
+      padding: 4px 8px;
+      font-size: 0.78rem;
+      border: 1px solid #fde047;
+      border-radius: 8px;
+      background: #ffffff;
+      color: var(--text);
+    }
+
+    .live-pill {
+      display: inline-block;
+      background: #fef08a;
+      color: #854d0e;
+      font-size: 0.65rem;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 999px;
+      margin-left: 4px;
+      vertical-align: middle;
+    }
+
     /* Date Wheel Picker */
     .date-trigger {
       cursor: pointer;
@@ -1032,6 +1127,21 @@
           </div>
         </div>
 
+        <div id="goldWeightRow" class="form-row" style="display:none;">
+          <div class="field">
+            <label for="weightInput">Gold Weight (grams)</label>
+            <input id="weightInput" class="input" type="number" step="0.001" min="0" inputmode="decimal" placeholder="e.g., 5.250" />
+          </div>
+          <div class="field">
+            <label for="puritySelect">Purity</label>
+            <select id="puritySelect" class="input">
+              <option value="24K">24K (999 Pure)</option>
+              <option value="22K">22K (916)</option>
+              <option value="18K">18K (750)</option>
+            </select>
+          </div>
+        </div>
+
         <div class="field">
           <label for="noteInput">Note (optional)</label>
           <input id="noteInput" class="input" type="text" maxlength="60" placeholder="e.g., Monthly SIP, 7.2% FD" />
@@ -1048,6 +1158,27 @@
         <span>Portfolio Summary</span>
         <span id="holdingsCountBadge" style="font-size:0.78rem; font-weight:600; color:var(--text-muted);">0 holdings</span>
       </h2>
+
+      <div id="goldRateBar" class="gold-rate-bar">
+        <div class="gold-rate-top">
+          <div>
+            <div id="goldRateText" class="gold-rate-title">🪙 Live 24K Gold: Not fetched</div>
+            <div id="goldRateSub" class="gold-rate-sub">Tap Refresh to check live market value &amp; profit</div>
+          </div>
+          <div class="gold-rate-controls">
+            <label class="gold-live-toggle">
+              <input id="liveGoldToggle" type="checkbox" />
+              <span>Live P/L</span>
+            </label>
+            <button id="refreshGoldRateBtn" class="btn-gold-refresh" type="button">Refresh</button>
+          </div>
+        </div>
+        <div class="gold-custom-row">
+          <span class="gold-rate-sub">Or custom 24K ₹/g:</span>
+          <input id="customGoldRateInput" class="gold-custom-input" type="number" step="0.01" min="0" inputmode="decimal" placeholder="e.g. 7850" />
+          <button id="applyCustomGoldBtn" class="btn-gold-refresh" type="button" style="background:#854d0e;">Set</button>
+        </div>
+      </div>
 
       <div class="summary-grid">
         <div class="stat-box primary">
@@ -1105,6 +1236,10 @@
           <div class="field">
             <label id="deltaLabel" for="updDeltaInput">Deposit Amount (₹)</label>
             <input id="updDeltaInput" class="input" type="number" step="0.01" min="0.01" inputmode="decimal" placeholder="0.00" />
+          </div>
+          <div id="updWeightRow" class="field" style="display:none;">
+            <label for="updWeightInput">Gold Weight Added (grams)</label>
+            <input id="updWeightInput" class="input" type="number" step="0.001" min="0" inputmode="decimal" placeholder="e.g., 1.000" />
           </div>
           <p id="deltaHint" style="margin:-4px 0 12px; font-size:0.78rem; color:var(--text-muted);"></p>
         </div>
@@ -1244,13 +1379,14 @@
       const STORAGE_KEY = 'wealthledger_holdings_v1';
       const CUSTOM_TYPES_KEY = 'wealthledger_types_v1';
       const SYNC_URL_KEY = 'wealthledger_sync_url_v1';
+      const GOLD_RATE_KEY = 'wealthledger_gold_rate_v1';
       const DEFAULT_SYNC_URL = '';
 
       const APPS_SCRIPT_TEMPLATE = `function getSheet_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName('Investments') || ss.insertSheet('Investments');
   if (sheet.getLastRow() === 0) {
-    sheet.appendRow(['id', 'name', 'assetType', 'invested', 'currentValue', 'date', 'note', 'updatedAt', 'interestReceived', 'entryType']);
+    sheet.appendRow(['id', 'name', 'assetType', 'invested', 'currentValue', 'date', 'note', 'updatedAt', 'interestReceived', 'entryType', 'weightGrams', 'purity']);
   }
   return sheet;
 }
@@ -1281,7 +1417,9 @@ function doGet() {
       note: String(rows[i][6] || ''),
       updatedAt: Number(rows[i][7]) || 0,
       interestReceived: Number(rows[i][8]) || 0,
-      entryType: String(rows[i][9] || 'deposit')
+      entryType: String(rows[i][9] || 'deposit'),
+      weightGrams: Number(rows[i][10]) || 0,
+      purity: String(rows[i][11] || '24K')
     });
   }
   return ContentService.createTextOutput(JSON.stringify({ ok: true, holdings: holdings }))
@@ -1305,8 +1443,8 @@ function doPost(e) {
     for (var j = 1; j < rows.length; j++) {
       if (String(rows[j][0]) === String(h.id)) { found = j + 1; break; }
     }
-    var rowData = [h.id, h.name, h.assetType, h.invested, h.currentValue, h.date, h.note || '', h.updatedAt || Date.now(), Number(h.interestReceived) || 0, h.entryType || 'deposit'];
-    if (found > 0) sheet.getRange(found, 1, 1, 10).setValues([rowData]);
+    var rowData = [h.id, h.name, h.assetType, h.invested, h.currentValue, h.date, h.note || '', h.updatedAt || Date.now(), Number(h.interestReceived) || 0, h.entryType || 'deposit', Number(h.weightGrams) || 0, h.purity || '24K'];
+    if (found > 0) sheet.getRange(found, 1, 1, 12).setValues([rowData]);
     else sheet.appendRow(rowData);
   }
   return ContentService.createTextOutput(JSON.stringify({ ok: true }))
@@ -1358,6 +1496,7 @@ function doPost(e) {
         holdingsExpanded: false,
         updateMode: 'deposit',
         lastDeleted: null,
+        goldRate: loadFromStorage(GOLD_RATE_KEY, { rate24K: 0, updatedAt: 0, source: '', useLive: true }),
         newTypeEmoji: EMOJI_CHOICES[0],
         newTypeColor: COLOR_CHOICES[0]
       };
@@ -1400,6 +1539,18 @@ function doPost(e) {
       const updDateInput = document.getElementById('updDateInput');
       const updNoteInput = document.getElementById('updNoteInput');
       const updDeltaInput = document.getElementById('updDeltaInput');
+      const goldWeightRow = document.getElementById('goldWeightRow');
+      const weightInput = document.getElementById('weightInput');
+      const puritySelect = document.getElementById('puritySelect');
+      const updWeightRow = document.getElementById('updWeightRow');
+      const updWeightInput = document.getElementById('updWeightInput');
+      const goldRateBar = document.getElementById('goldRateBar');
+      const goldRateText = document.getElementById('goldRateText');
+      const goldRateSub = document.getElementById('goldRateSub');
+      const liveGoldToggle = document.getElementById('liveGoldToggle');
+      const refreshGoldRateBtn = document.getElementById('refreshGoldRateBtn');
+      const customGoldRateInput = document.getElementById('customGoldRateInput');
+      const applyCustomGoldBtn = document.getElementById('applyCustomGoldBtn');
       const deltaFieldsEl = document.getElementById('deltaFields');
       const editTotalFieldsEl = document.getElementById('editTotalFields');
       const deltaLabelEl = document.getElementById('deltaLabel');
@@ -1552,6 +1703,7 @@ function doPost(e) {
           });
           assetPillsEl.appendChild(btn);
         });
+        goldWeightRow.style.display = state.selectedType === 'Gold' ? 'grid' : 'none';
 
         const addBtn = document.createElement('button');
         addBtn.type = 'button';
@@ -1615,6 +1767,8 @@ function doPost(e) {
               invested: 0,
               interestReceived: 0,
               currentValue: 0,
+              weightGrams: 0,
+              purity: rec.purity || '24K',
               latestDate: rec.date || todayISO(),
               latestNote: rec.note || '',
               records: []
@@ -1625,6 +1779,7 @@ function doPost(e) {
           if (rec.date && rec.date >= g.latestDate) g.latestDate = rec.date;
           if (rec.note) g.latestNote = rec.note;
           if (rec.assetType) g.assetType = rec.assetType;
+          if (rec.purity) g.purity = rec.purity;
 
           const et = rec.entryType || 'deposit';
           if (et === 'valuation') {
@@ -1638,6 +1793,7 @@ function doPost(e) {
             const intr = Number(rec.interestReceived) || 0;
             g.invested += inv;
             g.interestReceived += intr;
+            g.weightGrams += Number(rec.weightGrams) || 0;
             g.currentValue += (rec.currentValue !== undefined && rec.currentValue !== null ? Number(rec.currentValue) : inv + intr);
           }
         });
@@ -1645,10 +1801,119 @@ function doPost(e) {
         return Array.from(groups.values());
       }
 
+      function getPurityFactor(purity) {
+        if (purity === '22K') return 22 / 24;
+        if (purity === '18K') return 18 / 24;
+        return 1;
+      }
+
+      function getEffectiveCurrentValue(g) {
+        if (
+          g.assetType === 'Gold' &&
+          g.weightGrams > 0 &&
+          state.goldRate &&
+          state.goldRate.useLive &&
+          state.goldRate.rate24K > 0
+        ) {
+          return Math.round(g.weightGrams * state.goldRate.rate24K * getPurityFactor(g.purity) * 100) / 100;
+        }
+        return g.currentValue;
+      }
+
+      function renderGoldRateBar(groups) {
+        const hasGold = groups.some((g) => g.assetType === 'Gold') || state.selectedType === 'Gold';
+        goldRateBar.style.display = hasGold ? 'flex' : 'none';
+        if (!hasGold) return;
+
+        const gr = state.goldRate || { rate24K: 0, updatedAt: 0, source: '', useLive: true };
+        liveGoldToggle.checked = !!gr.useLive;
+        if (gr.rate24K > 0) {
+          const r24 = gr.rate24K;
+          const r22 = r24 * (22 / 24);
+          const r18 = r24 * (18 / 24);
+          goldRateText.textContent = `🪙 24K Gold: ${formatMoney(r24)}/g`;
+          const timeStr = gr.updatedAt ? new Date(gr.updatedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
+          goldRateSub.textContent = `22K ${formatMoney(r22)}/g • 18K ${formatMoney(r18)}/g` + (gr.source ? ` • ${gr.source}` : '') + (timeStr ? ` (${timeStr})` : '');
+        } else {
+          goldRateText.textContent = '🪙 Live 24K Gold: Not fetched';
+          goldRateSub.textContent = 'Tap Refresh to check live market value & profit';
+        }
+      }
+
+      async function fetchLiveGoldRate() {
+        refreshGoldRateBtn.disabled = true;
+        refreshGoldRateBtn.textContent = '...';
+        try {
+          let rate24K = 0;
+          let source = '';
+          const OZ_TO_GRAM = 31.1034768;
+
+          try {
+            const res = await fetch('https://api.gold-api.com/price/XAU/INR', { cache: 'no-store' });
+            if (res.ok) {
+              const data = await res.json();
+              if (data && Number(data.price) > 0 && (!data.currency || data.currency === 'INR')) {
+                rate24K = Number(data.price) / OZ_TO_GRAM;
+                source = 'Gold-API';
+              }
+            }
+          } catch (e) {}
+
+          if (rate24K <= 0) {
+            try {
+              const [xauRes, fxRes] = await Promise.all([
+                fetch('https://api.gold-api.com/price/XAU', { cache: 'no-store' }),
+                fetch('https://open.er-api.com/v6/latest/USD', { cache: 'no-store' })
+              ]);
+              if (xauRes.ok && fxRes.ok) {
+                const xauData = await xauRes.json();
+                const fxData = await fxRes.json();
+                const usdPerOz = Number(xauData && xauData.price);
+                const inrPerUsd = Number(fxData && fxData.rates && fxData.rates.INR);
+                if (usdPerOz > 0 && inrPerUsd > 0) {
+                  rate24K = (usdPerOz * inrPerUsd) / OZ_TO_GRAM;
+                  source = 'Gold-API + FX';
+                }
+              }
+            } catch (e) {}
+          }
+
+          if (rate24K <= 0) {
+            const fbRes = await fetch('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/xau.json', { cache: 'no-store' });
+            if (fbRes.ok) {
+              const fbData = await fbRes.json();
+              const inrPerOz = Number(fbData && fbData.xau && fbData.xau.inr);
+              if (inrPerOz > 0) {
+                rate24K = inrPerOz / OZ_TO_GRAM;
+                source = 'Currency-API';
+              }
+            }
+          }
+
+          if (rate24K <= 0) throw new Error('Unable to fetch gold rate');
+
+          state.goldRate = {
+            rate24K: Math.round(rate24K * 100) / 100,
+            updatedAt: Date.now(),
+            source,
+            useLive: true
+          };
+          saveToStorage(GOLD_RATE_KEY, state.goldRate);
+          render();
+          showToast(`Live 24K Gold: ${formatMoney(state.goldRate.rate24K)}/g`);
+        } catch (err) {
+          showToast('Could not fetch live rate (offline or blocked)');
+        } finally {
+          refreshGoldRateBtn.disabled = false;
+          refreshGoldRateBtn.textContent = 'Refresh';
+        }
+      }
+
       function renderSummary() {
         const groups = getGroupedHoldings();
+        renderGoldRateBar(groups);
         const totalInvested = groups.reduce((s, g) => s + g.invested, 0);
-        const totalCurrent = groups.reduce((s, g) => s + g.currentValue, 0);
+        const totalCurrent = groups.reduce((s, g) => s + getEffectiveCurrentValue(g), 0);
         const pl = totalCurrent - totalInvested;
         const pct = totalInvested > 0 ? (pl / totalInvested) * 100 : 0;
 
@@ -1666,7 +1931,7 @@ function doPost(e) {
 
         const byType = {};
         groups.forEach((g) => {
-          byType[g.assetType] = (byType[g.assetType] || 0) + g.currentValue;
+          byType[g.assetType] = (byType[g.assetType] || 0) + getEffectiveCurrentValue(g);
         });
 
         Object.entries(byType)
@@ -1748,7 +2013,8 @@ function doPost(e) {
         sorted.forEach((g) => {
           const meta = getTypeMeta(g.assetType);
           const inv = g.invested;
-          const cur = g.currentValue;
+          const isLiveGold = g.assetType === 'Gold' && g.weightGrams > 0 && state.goldRate && state.goldRate.useLive && state.goldRate.rate24K > 0;
+          const cur = getEffectiveCurrentValue(g);
           const pl = cur - inv;
           const pct = inv > 0 ? (pl / inv) * 100 : 0;
           const sign = pl > 0 ? '+' : pl < 0 ? '-' : '';
@@ -1769,12 +2035,13 @@ function doPost(e) {
             </div>
           `;
           left.querySelector('.holding-name').textContent = g.name;
-          left.querySelector('.holding-sub').textContent = `${meta.label} • ${formatDisplayDate(g.latestDate)}` + (g.latestNote ? ` • ${g.latestNote}` : '');
+          const weightPart = g.assetType === 'Gold' && g.weightGrams > 0 ? ` • ${g.weightGrams.toFixed(3)} g (${g.purity})` : '';
+          left.querySelector('.holding-sub').textContent = `${meta.label}${weightPart} • ${formatDisplayDate(g.latestDate)}` + (g.latestNote ? ` • ${g.latestNote}` : '');
 
           const vals = document.createElement('div');
           vals.className = 'holding-values';
           vals.innerHTML = `
-            <div class="holding-current">${formatMoney(cur)}</div>
+            <div class="holding-current">${formatMoney(cur)}${isLiveGold ? '<span class="live-pill">LIVE</span>' : ''}</div>
             <div class="holding-pl ${pl >= 0 ? 'gain' : 'loss'}">${sign}${formatMoney(Math.abs(pl))} (${sign}${Math.abs(pct).toFixed(1)}%)</div>
           `;
 
@@ -1785,9 +2052,10 @@ function doPost(e) {
           actions.className = 'holding-actions';
 
           const invSpan = document.createElement('span');
-          invSpan.textContent = g.interestReceived > 0
+          const avgPerG = g.assetType === 'Gold' && g.weightGrams > 0 && inv > 0 ? ` • Avg ${formatMoney(inv / g.weightGrams)}/g` : '';
+          invSpan.textContent = (g.interestReceived > 0
             ? `Principal: ${formatMoney(inv)} • Int: ${formatMoney(g.interestReceived)}`
-            : `Principal: ${formatMoney(inv)}`;
+            : `Principal: ${formatMoney(inv)}`) + avgPerG;
 
           const btnGroup = document.createElement('div');
           btnGroup.className = 'btn-row-inline';
@@ -1814,6 +2082,7 @@ function doPost(e) {
             setDateInput(updDateInput, todayISO());
             updNoteInput.value = '';
             updDeltaInput.value = '';
+            updWeightInput.value = '';
             setUpdateMode('deposit');
             updateModal.classList.add('open');
             setTimeout(() => updDeltaInput.focus(), 50);
@@ -1837,7 +2106,8 @@ function doPost(e) {
               const row = document.createElement('div');
               row.className = 'sub-entry';
               const info = document.createElement('span');
-              info.textContent = `${lbl} • ${formatDisplayDate(rec.date)}` + (rec.note ? ` (${rec.note})` : '') + ` — ${formatMoney(amt)}`;
+              const wText = Number(rec.weightGrams) > 0 ? ` • ${Number(rec.weightGrams).toFixed(3)} g` : '';
+              info.textContent = `${lbl} • ${formatDisplayDate(rec.date)}${wText}` + (rec.note ? ` (${rec.note})` : '') + ` — ${formatMoney(amt)}`;
 
               const delRecBtn = document.createElement('button');
               delRecBtn.type = 'button';
@@ -2076,6 +2346,9 @@ function doPost(e) {
         const dateVal = getDateInput(dateInput);
         const noteVal = noteInput.value.trim();
 
+        const rawW = parseFloat(weightInput.value);
+        const weightGrams = state.selectedType === 'Gold' && Number.isFinite(rawW) && rawW > 0 ? Math.round(rawW * 1000) / 1000 : 0;
+        const purity = state.selectedType === 'Gold' ? (puritySelect.value || '24K') : '';
         const holding = {
           id: 'inv_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
           name,
@@ -2084,6 +2357,8 @@ function doPost(e) {
           invested: cleanInv,
           currentValue: cleanInv,
           interestReceived: 0,
+          weightGrams,
+          purity,
           date: dateVal,
           note: noteVal,
           updatedAt: Date.now()
@@ -2113,6 +2388,7 @@ function doPost(e) {
         nameInput.value = '';
         investedInput.value = '';
         currentInput.value = '';
+        weightInput.value = '';
         noteInput.value = '';
         setDateInput(dateInput, todayISO());
         render();
@@ -2137,6 +2413,7 @@ function doPost(e) {
         } else {
           deltaFieldsEl.style.display = 'block';
           editTotalFieldsEl.style.display = 'none';
+          updWeightRow.style.display = (mode === 'deposit' && editingGroup && editingGroup.assetType === 'Gold') ? 'block' : 'none';
           if (mode === 'deposit') {
             deltaLabelEl.textContent = 'Deposit Amount (₹)';
             deltaHintEl.textContent = editingGroup ? `Adds a new deposit row (Principal now ${formatMoney(editingGroup.invested)})` : '';
@@ -2189,6 +2466,8 @@ function doPost(e) {
           }
           const cleanDelta = Math.round(delta * 100) / 100;
           if (state.updateMode === 'deposit') {
+            const rawUpdW = parseFloat(updWeightInput.value);
+            const updW = editingGroup.assetType === 'Gold' && Number.isFinite(rawUpdW) && rawUpdW > 0 ? Math.round(rawUpdW * 1000) / 1000 : 0;
             newRec = {
               id: 'inv_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
               name: editingGroup.name,
@@ -2197,6 +2476,8 @@ function doPost(e) {
               invested: cleanDelta,
               currentValue: cleanDelta,
               interestReceived: 0,
+              weightGrams: updW,
+              purity: editingGroup.purity || '24K',
               date: dateVal,
               note: noteVal || 'Deposit',
               updatedAt: Date.now()
@@ -2253,6 +2534,31 @@ function doPost(e) {
         showToast(`Added "${name}"`);
       });
 
+      // Live Gold Rate listeners
+      refreshGoldRateBtn.addEventListener('click', fetchLiveGoldRate);
+      liveGoldToggle.addEventListener('change', () => {
+        state.goldRate.useLive = liveGoldToggle.checked;
+        saveToStorage(GOLD_RATE_KEY, state.goldRate);
+        render();
+      });
+      applyCustomGoldBtn.addEventListener('click', () => {
+        const val = parseFloat(customGoldRateInput.value);
+        if (!Number.isFinite(val) || val <= 0) {
+          showToast('Enter a valid ₹/g rate');
+          return;
+        }
+        state.goldRate = {
+          rate24K: Math.round(val * 100) / 100,
+          updatedAt: Date.now(),
+          source: 'Custom',
+          useLive: true
+        };
+        saveToStorage(GOLD_RATE_KEY, state.goldRate);
+        customGoldRateInput.value = '';
+        render();
+        showToast(`24K Gold rate set to ${formatMoney(state.goldRate.rate24K)}/g`);
+      });
+
       // Undo toast
       toastUndoBtn.addEventListener('click', () => {
         if (!state.lastDeleted) return;
@@ -2272,9 +2578,9 @@ function doPost(e) {
           return;
         }
         const esc = (v) => (/[",\n]/.test(String(v ?? '')) ? `"${String(v).replace(/"/g, '""')}"` : String(v ?? ''));
-        const rows = [['Name', 'Asset Type', 'Entry Type', 'Principal (INR)', 'Interest Received (INR)', 'Current Value (INR)', 'Date', 'Note']];
+        const rows = [['Name', 'Asset Type', 'Entry Type', 'Principal (INR)', 'Interest Received (INR)', 'Current Value (INR)', 'Weight (g)', 'Purity', 'Date', 'Note']];
         state.holdings.forEach((h) => {
-          rows.push([h.name, h.assetType, h.entryType || 'deposit', Number(h.invested || 0).toFixed(2), Number(h.interestReceived || 0).toFixed(2), Number(h.currentValue || 0).toFixed(2), h.date, h.note || '']);
+          rows.push([h.name, h.assetType, h.entryType || 'deposit', Number(h.invested || 0).toFixed(2), Number(h.interestReceived || 0).toFixed(2), Number(h.currentValue || 0).toFixed(2), Number(h.weightGrams || 0).toFixed(3), h.purity || '', h.date, h.note || '']);
         });
         const blob = new Blob([rows.map((r) => r.map(esc).join(',')).join('\n')], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
@@ -2367,6 +2673,8 @@ function doPost(e) {
                     invested: Number(h.invested),
                     currentValue: Number(h.currentValue ?? h.invested),
                     interestReceived: Number(h.interestReceived) || 0,
+                    weightGrams: Number(h.weightGrams) || 0,
+                    purity: String(h.purity || '24K'),
                     entryType: String(h.entryType || 'deposit'),
                     date: String(h.date || todayISO()),
                     note: String(h.note || ''),
