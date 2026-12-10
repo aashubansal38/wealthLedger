@@ -1266,7 +1266,7 @@
         </div>
         <div class="gold-custom-row">
           <span class="gold-rate-sub">Or custom 24K ₹/g:</span>
-          <input id="customGoldRateInput" class="gold-custom-input" type="number" step="0.01" min="0" inputmode="decimal" placeholder="e.g. 7850" />
+          <input id="customGoldRateInput" class="gold-custom-input" type="number" step="0.01" min="0" inputmode="decimal" placeholder="e.g. 13100" />
           <button id="applyCustomGoldBtn" class="btn-gold-refresh" type="button" style="background:#854d0e;">Set</button>
         </div>
       </div>
@@ -1534,25 +1534,67 @@ function doGet(e) {
   if (e && e.parameter && e.parameter.action === 'gold') {
     var rate24K = 0;
     var source = '';
+    var fetchOpts = { muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' } };
+    var cleanText_ = function(html) {
+      return String(html || '')
+        .replace(new RegExp('<script[\\s\\S]*?</' + 'script>', 'gi'), ' ')
+        .replace(new RegExp('<style[\\s\\S]*?</' + 'style>', 'gi'), ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;|&#8377;/gi, ' ')
+        .replace(/\\s+/g, ' ');
+    };
     try {
-      var gResp = UrlFetchApp.fetch('https://groww.in/gold-rates', { muteHttpExceptions: true });
-      var gHtml = gResp.getContentText();
-      var m = gHtml.match(/stands at [^0-9]*([0-9,]+(?:\.[0-9]+)?)\s*per gram for 24 karat/i);
-      if (m && m[1]) {
-        rate24K = Number(m[1].replace(/,/g, ''));
-        source = 'India 24K (Groww)';
+      var gResp = UrlFetchApp.fetch('https://groww.in/gold-rates', fetchOpts);
+      if (gResp.getResponseCode() === 200) {
+        var gTxt = cleanText_(gResp.getContentText());
+        var m = gTxt.match(/stands at[^0-9]*([0-9,]+(?:\\.[0-9]+)?)\\s*per gram for 24 karat/i) || gTxt.match(/24K[^0-9]{1,30}([0-9,]+(?:\\.[0-9]+)?)\\s*\\/?\\s*(?:1\\s*g|gram)/i);
+        if (m && m[1]) {
+          rate24K = Number(m[1].replace(/,/g, ''));
+          source = 'India 24K (Groww)';
+        }
       }
     } catch (err1) {}
     if (rate24K <= 0) {
       try {
-        var pResp = UrlFetchApp.fetch('https://paytm.com/tools/gold-rates/24k-gold-rates-delhi/', { muteHttpExceptions: true });
-        var pHtml = pResp.getContentText();
-        var m2 = pHtml.match(/([0-9,]+(?:\.[0-9]+)?)\s*per gram for 24K gold/i);
-        if (m2 && m2[1]) {
-          rate24K = Number(m2[1].replace(/,/g, ''));
-          source = 'India 24K (Delhi)';
+        var pResp = UrlFetchApp.fetch('https://paytm.com/tools/gold-rates/24k-gold-rates-delhi/', fetchOpts);
+        if (pResp.getResponseCode() === 200) {
+          var pTxt = cleanText_(pResp.getContentText());
+          var m2 = pTxt.match(/([0-9,]+(?:\\.[0-9]+)?)\\s*per gram for 24K gold/i) || pTxt.match(/([0-9,]+(?:\\.[0-9]+)?)[^0-9]{0,25}24K Gold\\/g/i);
+          if (m2 && m2[1]) {
+            rate24K = Number(m2[1].replace(/,/g, ''));
+            source = 'India 24K (Paytm)';
+          }
         }
       } catch (err2) {}
+    }
+    if (rate24K <= 0) {
+      try {
+        var bResp = UrlFetchApp.fetch('https://www.bankbazaar.com/gold-rate-delhi.html', fetchOpts);
+        if (bResp.getResponseCode() === 200) {
+          var bTxt = cleanText_(bResp.getContentText());
+          var m3 = bTxt.match(/24 Carat Gold Rate[^]*?1 gram[^0-9]*([0-9,]+(?:\\.[0-9]+)?)/i);
+          if (m3 && m3[1]) {
+            rate24K = Number(m3[1].replace(/,/g, ''));
+            source = 'India 24K (BankBazaar)';
+          }
+        }
+      } catch (err3) {}
+    }
+    if (rate24K <= 0) {
+      try {
+        var iResp = UrlFetchApp.fetch('https://ibjarates.com/', fetchOpts);
+        if (iResp.getResponseCode() === 200) {
+          var iTxt = cleanText_(iResp.getContentText());
+          var m4 = iTxt.match(/Gold\\s*999[^0-9]*([0-9,]{5,7})/i);
+          if (m4 && m4[1]) {
+            var per10g = Number(m4[1].replace(/,/g, ''));
+            if (per10g > 50000) {
+              rate24K = Math.round((per10g / 10) * 100) / 100;
+              source = 'India 24K (IBJA)';
+            }
+          }
+        }
+      } catch (err4) {}
     }
     return ContentService.createTextOutput(JSON.stringify({ ok: rate24K > 0, rate24K: rate24K, source: source }))
       .setMimeType(ContentService.MimeType.JSON);
@@ -2150,13 +2192,14 @@ function doPost(e) {
             } catch (e) {}
           }
 
+          const indiaSuffix = state.syncUrl ? ' (India fetch failed)' : ' (set Cloud Sync for India rate)';
           if (rate24K <= 0) try {
             const res = await fetch('https://api.gold-api.com/price/XAU/INR', { cache: 'no-store' });
             if (res.ok) {
               const data = await res.json();
               if (data && Number(data.price) > 0 && (!data.currency || data.currency === 'INR')) {
                 rate24K = Number(data.price) / OZ_TO_GRAM;
-                source = 'Gold-API';
+                source = 'Intl Spot' + indiaSuffix;
               }
             }
           } catch (e) {}
@@ -2174,7 +2217,7 @@ function doPost(e) {
                 const inrPerUsd = Number(fxData && fxData.rates && fxData.rates.INR);
                 if (usdPerOz > 0 && inrPerUsd > 0) {
                   rate24K = (usdPerOz * inrPerUsd) / OZ_TO_GRAM;
-                  source = 'Gold-API + FX';
+                  source = 'Intl Spot' + indiaSuffix;
                 }
               }
             } catch (e) {}
@@ -2187,7 +2230,7 @@ function doPost(e) {
               const inrPerOz = Number(fbData && fbData.xau && fbData.xau.inr);
               if (inrPerOz > 0) {
                 rate24K = inrPerOz / OZ_TO_GRAM;
-                source = 'Currency-API';
+                source = 'Intl Spot' + indiaSuffix;
               }
             }
           }
